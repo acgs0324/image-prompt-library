@@ -534,6 +534,41 @@ def test_latest_download_image_returns_404_for_missing_image(tmp_path):
     assert response.status_code == 404
 
 
+def test_recent_download_images_returns_requested_newest_valid_images(tmp_path):
+    downloads = tmp_path / "Downloads"
+    downloads.mkdir()
+    image_paths = [downloads / f"result-{index}.png" for index in range(3)]
+    for index, path in enumerate(image_paths, start=1):
+        path.write_bytes(png_bytes(color=(index, index, index)))
+        os.utime(path, ns=(index, index))
+    invalid = downloads / "result-invalid.png"
+    invalid.write_bytes(b"not an image")
+    os.utime(invalid, ns=(4, 4))
+    c = TestClient(create_app(library_path=tmp_path / "library", downloads_path=downloads))
+
+    listing = c.get("/api/local/recent-download-images", params={"count": 2})
+    first = c.get("/api/local/download-image", params={"name": "result-2.png"})
+    second = c.get("/api/local/download-image", params={"name": "result-1.png"})
+
+    assert listing.status_code == 200
+    assert listing.json() == [{"name": "result-2.png"}, {"name": "result-1.png"}]
+    assert first.content == image_paths[2].read_bytes()
+    assert second.content == image_paths[1].read_bytes()
+    assert first.headers["cache-control"] == "no-store"
+
+
+def test_recent_download_images_rejects_unsafe_or_out_of_range_requests(tmp_path):
+    downloads = tmp_path / "Downloads"
+    downloads.mkdir()
+    (downloads / "result.png").write_bytes(png_bytes())
+    c = TestClient(create_app(library_path=tmp_path / "library", downloads_path=downloads))
+
+    assert c.get("/api/local/recent-download-images", params={"count": 0}).status_code == 422
+    assert c.get("/api/local/recent-download-images", params={"count": 100}).status_code == 200
+    assert c.get("/api/local/recent-download-images", params={"count": 101}).status_code == 422
+    assert c.get("/api/local/download-image", params={"name": "../result.png"}).status_code == 404
+
+
 def test_result_image_is_primary_even_when_reference_uploaded_first(tmp_path):
     c = client(tmp_path)
     item = c.post("/api/items", json=create_payload()).json()
@@ -559,6 +594,31 @@ def test_result_image_is_primary_even_when_reference_uploaded_first(tmp_path):
     assert detail["images"][0]["id"] == result["id"]
     assert cluster["preview_images"] == [result["thumb_path"]]
     assert cluster["preview_item_ids"] == [item["id"]]
+
+
+def test_item_summary_exposes_all_batch_results_without_reference_images(tmp_path):
+    c = client(tmp_path)
+    item = c.post("/api/items", json=create_payload(title="Batch results")).json()
+    reference = c.post(
+        f"/api/items/{item['id']}/images",
+        data={"role": "reference_image"},
+        files={"file": ("reference.png", png_bytes(color=(1, 2, 3)), "image/png")},
+    ).json()
+    results = [
+        c.post(
+            f"/api/items/{item['id']}/images",
+            data={"role": "result_image"},
+            files={"file": (f"result-{index}.png", png_bytes(color=(index, 20, 30)), "image/png")},
+        ).json()
+        for index in range(3)
+    ]
+
+    summary = c.get("/api/items").json()["items"][0]
+    detail = c.get(f"/api/items/{item['id']}").json()
+
+    assert [image["id"] for image in summary["result_images"]] == [image["id"] for image in results]
+    assert reference["id"] not in {image["id"] for image in summary["result_images"]}
+    assert [image["id"] for image in detail["images"][:3]] == [image["id"] for image in results]
 
 
 def test_cluster_preview_item_ids_disambiguate_deduplicated_image_paths(tmp_path):

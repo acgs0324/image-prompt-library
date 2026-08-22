@@ -1,4 +1,5 @@
 export type ViewMode = 'explore' | 'cards';
+export type ResultPresentation = 'stacked' | 'all';
 export type AppearancePreset = 'gallery_vermilion' | 'pine_archive' | 'aubergine_ink';
 export type UploadImageRole = 'result_image' | 'reference_image';
 export type UiLanguage = 'zh_hant' | 'zh_hans' | 'en';
@@ -32,7 +33,7 @@ export interface GenerationJobList { jobs: GenerationJobRecord[]; total: number;
 export interface GenerationJobAcceptAsNewItemPayload { title?: string; cluster_name?: string; tags?: string[]; prompts?: Array<{language: string; text: string; is_primary?: boolean; is_original?: boolean; provenance?: Record<string, unknown>}>; model?: string; source_name?: string; source_url?: string; author?: string; notes?: string }
 export interface GenerationJobAcceptResult { job: GenerationJobRecord; item: ItemDetail }
 export interface GenerationJobRetryResult { discarded_job: GenerationJobRecord; retry_job: GenerationJobRecord }
-export interface ItemSummary { id: string; title: string; demo_titles?: Partial<Record<UiLanguage, string>>; slug: string; model: string; source_name?: string; source_url?: string; cluster?: ClusterRecord; tags: TagRecord[]; prompts: PromptRecord[]; prompt_snippet?: string; first_image?: ImageRecord; rating: number; favorite: boolean; archived: boolean; updated_at: string; created_at: string }
+export interface ItemSummary { id: string; title: string; demo_titles?: Partial<Record<UiLanguage, string>>; slug: string; model: string; source_name?: string; source_url?: string; cluster?: ClusterRecord; tags: TagRecord[]; prompts: PromptRecord[]; prompt_snippet?: string; first_image?: ImageRecord; result_images?: ImageRecord[]; rating: number; favorite: boolean; archived: boolean; updated_at: string; created_at: string }
 export interface ItemDetail extends ItemSummary { images: ImageRecord[]; notes?: string; author?: string }
 export interface ItemList { items: ItemSummary[]; total: number; limit: number; offset: number }
 export type ItemBatchAction = 'delete' | 'archive' | 'unarchive' | 'favorite' | 'unfavorite' | 'add_tags' | 'remove_tags' | 'move_collection'

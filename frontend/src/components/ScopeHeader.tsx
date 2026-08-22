@@ -1,6 +1,6 @@
 import { useId } from 'react';
-import { ArrowLeft, ChevronDown } from 'lucide-react';
-import type { ItemSortMode } from '../types';
+import { ArrowLeft, ChevronDown, Images, Layers3 } from 'lucide-react';
+import type { ItemSortMode, ResultPresentation } from '../types';
 import type { Translator } from '../utils/i18n';
 
 export default function ScopeHeader({
@@ -12,6 +12,8 @@ export default function ScopeHeader({
   onSort,
   backLabel,
   onBack,
+  resultPresentation,
+  onResultPresentation,
 }: {
   t: Translator;
   title: string;
@@ -21,8 +23,11 @@ export default function ScopeHeader({
   onSort?: (sort: ItemSortMode) => void;
   backLabel?: string;
   onBack?: () => void;
+  resultPresentation?: ResultPresentation;
+  onResultPresentation?: (presentation: ResultPresentation) => void;
 }) {
   const showSort = Boolean(sort && onSort);
+  const showResultPresentation = Boolean(resultPresentation && onResultPresentation);
   const sortId = useId();
 
   return (
@@ -35,13 +40,25 @@ export default function ScopeHeader({
           <span className="sr-only"> {countLabel}</span>
         </span>
       </div>
-      {(onBack || showSort) && (
+      {(onBack || showSort || showResultPresentation) && (
         <div className={`scope-actions${onBack ? ' has-back' : ''}`}>
           {onBack && backLabel && (
             <button type="button" className="scope-back-button" onClick={onBack}>
               <ArrowLeft size={16} aria-hidden="true" />
               {backLabel}
             </button>
+          )}
+          {showResultPresentation && (
+            <div className="result-presentation-toggle" role="group" aria-label={t('resultPresentation')}>
+              <button type="button" className={resultPresentation === 'stacked' ? 'active' : ''} onClick={() => onResultPresentation?.('stacked')} aria-pressed={resultPresentation === 'stacked'} title={t('stackResults')}>
+                <Layers3 size={14} aria-hidden="true" />
+                <span>{t('stackResults')}</span>
+              </button>
+              <button type="button" className={resultPresentation === 'all' ? 'active' : ''} onClick={() => onResultPresentation?.('all')} aria-pressed={resultPresentation === 'all'} title={t('showAllResults')}>
+                <Images size={14} aria-hidden="true" />
+                <span>{t('showAllResults')}</span>
+              </button>
+            </div>
           )}
           {showSort && (
             <label className="scope-sort-control" htmlFor={sortId}>

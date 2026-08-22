@@ -32,6 +32,17 @@ async function downloadFile(url: string): Promise<File> {
   return new File([blob], filename, { type: blob.type || 'application/octet-stream' });
 }
 
+async function recentDownloadImages(count: number): Promise<File[]> {
+  const entries = await json<Array<{ name: string }>>(`/api/local/recent-download-images?count=${count}`);
+  const downloads = await Promise.allSettled(entries.map(({ name }) => {
+    const query = new URLSearchParams({ name });
+    return downloadFile(`/api/local/download-image?${query}`);
+  }));
+  const files = downloads.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
+  if (files.length === 0) throw new Error('No recent Downloads images could be loaded');
+  return files;
+}
+
 let demoItemsCache: Promise<ItemSummary[]> | undefined;
 const demoItems = () => demoItemsCache ||= demoJson<ItemSummary[]>('demo-data/items.json');
 
@@ -136,6 +147,7 @@ export const api = isDemoMode ? {
   favorite: (_id: string) => demoReadOnly(),
   uploadImage: (_id: string, _file: File, _role: UploadImageRole = 'result_image') => demoReadOnly(),
   latestDownloadImage: () => demoReadOnly(),
+  recentDownloadImages: (_count: number) => demoReadOnly(),
   generationProviders: () => Promise.resolve<GenerationProviderStatus[]>([
     {
       provider: 'manual_upload',
@@ -213,6 +225,7 @@ export const api = isDemoMode ? {
   favorite: (id: string) => json<ItemDetail>(`/api/items/${id}/favorite`, { method: 'POST' }),
   uploadImage: (id: string, file: File, role: UploadImageRole = 'result_image') => { const fd = new FormData(); fd.set('file', file); fd.set('role', role); return json(`/api/items/${id}/images`, { method: 'POST', body: fd }); },
   latestDownloadImage: () => downloadFile('/api/local/latest-download-image'),
+  recentDownloadImages,
   generationProviders: () => json<GenerationProviderStatus[]>('/api/generation-providers'),
   codexNativeAuthStart: () => json<CodexNativeAuthStart>('/api/generation-providers/openai-codex-native/auth/start', { method: 'POST' }),
   codexNativeAuthPoll: (payload: CodexNativeAuthPollRequest) => json<CodexNativeAuthPollResponse>('/api/generation-providers/openai-codex-native/auth/poll', { method: 'POST', body: JSON.stringify(payload) }),

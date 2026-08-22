@@ -51,6 +51,10 @@ const labels = {
   noGenerationActivity: 'No generation activity',
   generationActivityHelp: 'New and completed jobs will appear here.',
   showImage: 'Show image',
+  resultImages: 'result images',
+  resultPresentation: 'Batch result presentation',
+  stackResults: 'Stack',
+  showAllResults: 'Show all',
 };
 const t = key => labels[key] || key;
 
@@ -243,20 +247,57 @@ test('Library keeps one contextual scope, sort, and first-run count', () => {
   assert.match(firstRunHtml, /<select\b[^>]*aria-label="Sort"/);
 });
 
-test('Library canvas paste opens a prefilled new reference with the latest Downloads image', async () => {
-  const [app, client, editor] = await Promise.all([
+test('Library can stack batch results or present every result as a card', () => {
+  const batchItem = item(9);
+  batchItem.result_images = [0, 1, 2].map(index => ({
+    ...batchItem.first_image,
+    id: `batch-result-${index}`,
+    original_path: `media/batch-result-${index}.webp`,
+    preview_path: `media/batch-result-${index}.webp`,
+    thumb_path: `media/batch-result-${index}.webp`,
+    role: 'result_image',
+  }));
+
+  const stacked = renderCards({ items: [batchItem], total: 1, resultPresentation: 'stacked', onResultPresentation: () => undefined });
+  assert.equal((stacked.match(/<article\b/g) || []).length, 1);
+  assert.match(stacked, /class="item-card[^\"]*is-result-stack/);
+  assert.match(stacked, /class="card-result-count" aria-label="3 result images">3<\/span>/);
+  assert.match(stacked, /role="group" aria-label="Batch result presentation"/);
+  assert.match(stacked, /aria-pressed="true" title="Stack"/);
+
+  const expanded = renderCards({ items: [batchItem], total: 1, resultPresentation: 'all', onResultPresentation: () => undefined });
+  assert.equal((expanded.match(/<article\b/g) || []).length, 3);
+  assert.match(expanded, /data-result-presentation="all"/);
+  assert.match(expanded, /media\/batch-result-0\.webp/);
+  assert.match(expanded, /media\/batch-result-1\.webp/);
+  assert.match(expanded, /media\/batch-result-2\.webp/);
+  assert.match(expanded, />1\/3<\/span>/);
+  assert.match(expanded, />3\/3<\/span>/);
+});
+
+test('Library canvas paste uses an in-app count dialog and opens a prefilled reference with recent Downloads images', async () => {
+  const [app, client, editor, countModal] = await Promise.all([
     readFile(new URL('../frontend/src/App.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../frontend/src/api/client.ts', import.meta.url), 'utf8'),
     readFile(new URL('../frontend/src/components/ItemEditorModal.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../frontend/src/components/PasteImageCountModal.tsx', import.meta.url), 'utf8'),
   ]);
 
   assert.match(app, /view !== 'cards'/);
   assert.match(app, /addEventListener\('paste', handleLibraryPaste\)/);
   assert.match(app, /closest\('input, textarea, select, \[contenteditable="true"\]'\)/);
-  assert.match(app, /api\.latestDownloadImage\(\)/);
-  assert.match(app, /setNewItemDefaults\(\{ prompt, promptLanguage, resultFile \}\)/);
-  assert.match(client, /latestDownloadImage: \(\) => downloadFile\('\/api\/local\/latest-download-image'\)/);
-  assert.match(editor, /useState<File \| undefined>\(item \? undefined : initialResultFile\)/);
+  assert.doesNotMatch(app, /window\.prompt/);
+  assert.match(app, /setPendingLibraryPaste\(prompt\)/);
+  assert.match(app, /<PasteImageCountModal/);
+  assert.match(countModal, /role="dialog"/);
+  assert.match(countModal, /type="number"/);
+  assert.match(countModal, /Number\.isInteger\(parsedCount\).*parsedCount < 1.*parsedCount > 100/s);
+  assert.match(countModal, /useModalFocus/);
+  assert.match(app, /api\.recentDownloadImages\(imageCount\)/);
+  assert.match(app, /setNewItemDefaults\(\{ prompt, promptLanguage, resultFiles \}\)/);
+  assert.match(client, /recentDownloadImages\(count: number\)/);
+  assert.match(client, /Promise\.allSettled/);
+  assert.match(editor, /useState<File\[]>\(item \? \[] : initialResultFiles \|\| \[]\)/);
   assert.match(editor, /!item && initialPromptLanguage === 'en' \? initialPrompt \|\| ''/);
 });
 
@@ -662,6 +703,8 @@ test('detail gallery thumbnails prefer display images and contain them in the ra
     readFile(`${ROOT}/frontend/src/styles.css`, 'utf8'),
   ]);
   assert.match(detail, /imageDisplayPath\(img\) \|\| imageThumbnailPath\(img\)/);
+  assert.match(detail, /setSelectedImageId\(initialImageId\)/);
+  assert.match(detail, /if \(!item\) return;\s*if \(uniqueImages\.length === 0\)/);
   assert.match(styles, /\.image-gallery-thumb\{[^}]*width:64px;[^}]*height:64px/);
   assert.match(styles, /\.image-gallery-thumb img\{[^}]*width:100%;[^}]*height:100%;[^}]*min-width:0;[^}]*min-height:0;[^}]*max-width:100%;[^}]*max-height:100%;[^}]*object-fit:contain/);
   assert.match(styles, /\.image-gallery-thumb img\{[^}]*border:0;[^}]*border-radius:0/);
@@ -764,7 +807,7 @@ test('Explore wiring preserves Library management, semantic appearance, and rest
   assert.doesNotMatch(explore, /focusedClusterId|onFocusCluster/);
   assert.doesNotMatch(cards, /mobile-masonry-columns|leftColumnItems|rightColumnItems/);
   assert.match(cards, /responsive-cards-grid/);
-  assert.match(cards, /items\.length <= 8/);
+  assert.match(cards, /cardEntries\.length <= 8/);
   assert.match(styles, /\.card-image-frame img,[\s\S]*?height:auto;[\s\S]*?object-fit:contain/);
   assert.match(styles, /\.item-card:focus-within \.card-actions/);
   assert.match(styles, /\.card-open-hit:focus-visible\{[^}]*outline:2px/);
@@ -819,6 +862,9 @@ test('Explore wiring preserves Library management, semantic appearance, and rest
   assert.doesNotMatch(queueDrawer, /role=\{canOpenJob\(job\) \? 'button'/);
   assert.match(editorModal, /aria-labelledby="reference-editor-title"/);
   assert.match(editorModal, /data-modal-initial-focus/);
+  assert.match(editorModal, /multiple required=\{!hasExistingResultImage\}/);
+  assert.match(editorModal, /for \(const resultFile of resultFiles\)/);
+  assert.match(itemCard, /onOpen\(item\.id, displayImage\?\.id\)/);
   assert.match(generationPanel, /data-modal-initial-focus/);
   assert.match(generationPanel, /handleModalKeyDown/);
   assert.match(generationPanel, /fullscreenCloseRef\.current/);
@@ -899,7 +945,7 @@ test('Explore wiring preserves Library management, semantic appearance, and rest
   assert.match(app, /if \(result\.failed > 0\)/);
   assert.match(editorModal, /t\('savePartiallyCompleted'\)/);
   assert.match(editorModal, /await api\.deleteItem\(saved\.id\)/);
-  assert.match(editorModal, /resultUploaded && reconciled\?\.images\.some\(image => image\.role === 'result_image'\)/);
+  assert.match(editorModal, /resultUploadedCount > 0 && reconciled\?\.images\.some\(image => image\.role === 'result_image'\)/);
   assert.match(generationPanel, /const generationSetRequestRef = useRef\(0\)/);
   assert.match(generationPanel, /if \(generationSetRequestRef\.current !== requestId\) return undefined;/);
   assert.match(generationPanel, /localizedGenerationSetProgressText\(activeGenerationSet, t\)/);

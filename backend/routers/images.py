@@ -3,7 +3,7 @@ from pathlib import Path
 import stat
 from urllib.parse import quote
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile
 from PIL import Image
 from PIL import UnidentifiedImageError
 from backend.repositories import ItemRepository, StoredImageInput
@@ -12,9 +12,26 @@ router = APIRouter()
 
 MAX_UPLOAD_BYTES = 30 * 1024 * 1024
 DOWNLOAD_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+MAX_RECENT_DOWNLOAD_IMAGES = 100
 
 
-def latest_download_image(downloads_path: Path) -> tuple[str, bytes, str] | None:
+def load_download_image(path: Path) -> tuple[str, bytes, str] | None:
+    if path.suffix.lower() not in DOWNLOAD_IMAGE_SUFFIXES or path.is_symlink():
+        return None
+    try:
+        file_stat = path.stat()
+        if not stat.S_ISREG(file_stat.st_mode) or file_stat.st_size > MAX_UPLOAD_BYTES:
+            return None
+        data = path.read_bytes()
+        with Image.open(BytesIO(data)) as image:
+            image.verify()
+            media_type = Image.MIME.get(image.format or "", "application/octet-stream")
+    except (OSError, ValueError, UnidentifiedImageError):
+        return None
+    return path.name, data, media_type
+
+
+def recent_download_images(downloads_path: Path, limit: int) -> list[tuple[str, bytes, str]]:
     try:
         candidates = []
         for path in downloads_path.iterdir():
@@ -27,26 +44,25 @@ def latest_download_image(downloads_path: Path) -> tuple[str, bytes, str] | None
             if stat.S_ISREG(file_stat.st_mode) and file_stat.st_size <= MAX_UPLOAD_BYTES:
                 candidates.append((file_stat.st_mtime_ns, path))
     except OSError:
-        return None
+        return []
 
+    images = []
     for _, path in sorted(candidates, key=lambda candidate: (candidate[0], candidate[1].name), reverse=True):
-        try:
-            data = path.read_bytes()
-            with Image.open(BytesIO(data)) as image:
-                image.verify()
-                media_type = Image.MIME.get(image.format or "", "application/octet-stream")
-        except (OSError, ValueError, UnidentifiedImageError):
-            continue
-        return path.name, data, media_type
-    return None
+        loaded = load_download_image(path)
+        if loaded is not None:
+            images.append(loaded)
+            if len(images) == limit:
+                break
+    return images
 
 
-@router.get("/local/latest-download-image")
-def get_latest_download_image(request: Request):
-    latest = latest_download_image(request.app.state.downloads_path)
-    if latest is None:
-        raise HTTPException(404, "No supported image was found in Downloads")
-    filename, data, media_type = latest
+def latest_download_image(downloads_path: Path) -> tuple[str, bytes, str] | None:
+    images = recent_download_images(downloads_path, 1)
+    return images[0] if images else None
+
+
+def download_image_response(image: tuple[str, bytes, str]) -> Response:
+    filename, data, media_type = image
     return Response(
         content=data,
         media_type=media_type,
@@ -56,6 +72,33 @@ def get_latest_download_image(request: Request):
             "Cache-Control": "no-store",
         },
     )
+
+
+@router.get("/local/latest-download-image")
+def get_latest_download_image(request: Request):
+    latest = latest_download_image(request.app.state.downloads_path)
+    if latest is None:
+        raise HTTPException(404, "No supported image was found in Downloads")
+    return download_image_response(latest)
+
+
+@router.get("/local/recent-download-images")
+def get_recent_download_images(request: Request, count: int = Query(ge=1, le=MAX_RECENT_DOWNLOAD_IMAGES)):
+    images = recent_download_images(request.app.state.downloads_path, count)
+    if not images:
+        raise HTTPException(404, "No supported image was found in Downloads")
+    return [{"name": filename} for filename, _, _ in images]
+
+
+@router.get("/local/download-image")
+def get_download_image(request: Request, name: str):
+    if not name or Path(name).name != name:
+        raise HTTPException(404, "Image not found")
+    image = load_download_image(request.app.state.downloads_path / name)
+    if image is None:
+        raise HTTPException(404, "Image not found")
+    return download_image_response(image)
+
 
 @router.post("/items/{item_id}/images")
 async def upload_image(request: Request, item_id: str, file: UploadFile = File(...), role: str = Form("result_image")):

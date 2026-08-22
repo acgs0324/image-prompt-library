@@ -164,6 +164,7 @@ function InlineEditableTextArea({
 
 export default function ItemDetailModal({
   id,
+  initialImageId,
   t,
   uiLanguage,
   preferredLanguage,
@@ -181,6 +182,7 @@ export default function ItemDetailModal({
   canGenerate = false,
 }: {
   id?: string;
+  initialImageId?: string;
   t: Translator;
   uiLanguage: UiLanguage;
   preferredLanguage: PromptCopyLanguage;
@@ -264,6 +266,7 @@ export default function ItemDetailModal({
 
   useEffect(() => { setLang(preferredLanguage); }, [preferredLanguage, id]);
   useEffect(() => { if (id) setIsClosing(false); }, [id]);
+  useEffect(() => { setSelectedImageId(initialImageId); }, [id, initialImageId]);
 
   useEffect(() => {
     if (!id) return undefined;
@@ -333,7 +336,8 @@ export default function ItemDetailModal({
     ? ({ '--detail-image-aspect-ratio': `${selectedImage.width} / ${selectedImage.height}` } as CSSProperties)
     : undefined;
   useEffect(() => {
-    if (!item || uniqueImages.length === 0) {
+    if (!item) return;
+    if (uniqueImages.length === 0) {
       setSelectedImageId(undefined);
       return;
     }

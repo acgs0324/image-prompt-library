@@ -2,12 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent } from 'react';
 import { Check, Copy, Download, Heart, LoaderCircle, MoreHorizontal, Pencil } from 'lucide-react';
 import { mediaUrl } from '../api/client';
-import type { ItemSummary } from '../types';
+import type { ImageRecord, ItemSummary } from '../types';
 import { downloadFileName, imageDisplayPath, selectPrimaryImage } from '../utils/images';
 import type { Translator } from '../utils/i18n';
 
 export default function ItemCard({
   item,
+  displayImage,
+  resultIndex,
+  resultCount = 0,
   t,
   onOpen,
   onFavorite,
@@ -20,8 +23,11 @@ export default function ItemCard({
   isSelected = false,
 }: {
   item: ItemSummary;
+  displayImage?: ImageRecord;
+  resultIndex?: number;
+  resultCount?: number;
   t: Translator;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, imageId?: string) => void;
   onFavorite?: (id: string) => void;
   onEdit?: (item: ItemSummary) => void;
   editBusy?: boolean;
@@ -35,7 +41,7 @@ export default function ItemCard({
   const moreShellRef = useRef<HTMLSpanElement | null>(null);
   const moreButtonRef = useRef<HTMLButtonElement | null>(null);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
-  const primaryImage = selectPrimaryImage([item.first_image]);
+  const primaryImage = displayImage || selectPrimaryImage([item.first_image]);
   const imagePath = imageDisplayPath(primaryImage);
   const imageAspectRatio = primaryImage?.width && primaryImage?.height
     ? `${primaryImage.width} / ${primaryImage.height}`
@@ -124,11 +130,11 @@ export default function ItemCard({
       onToggleSelection?.(item.id);
       return;
     }
-    onOpen(item.id);
+    onOpen(item.id, displayImage?.id);
   };
   return (
     <article
-      className={`item-card ${item.favorite ? 'is-favorite' : ''} ${isSelecting ? 'is-selecting' : ''} ${isSelected ? 'is-selected' : ''}`}
+      className={`item-card ${item.favorite ? 'is-favorite' : ''} ${isSelecting ? 'is-selecting' : ''} ${isSelected ? 'is-selected' : ''} ${resultCount > 1 && displayImage ? 'is-batch-result' : ''} ${resultCount > 1 && !displayImage ? 'is-result-stack' : ''}`}
       style={{ breakInside: 'avoid' }}
     >
       <button
@@ -154,6 +160,7 @@ export default function ItemCard({
           </div>
         ) : <div className="placeholder">{t('noImage')}</div>}
         {hasTemplateTag && <span className="card-template-badge" aria-label={t('template')}>{t('template')}</span>}
+        {resultCount > 1 && <span className="card-result-count" aria-label={`${resultCount} ${t('resultImages')}`}>{displayImage && resultIndex !== undefined ? `${resultIndex + 1}/${resultCount}` : resultCount}</span>}
         {isSelecting && (
           <button className="card-select-action" type="button" onClick={toggleSelection} aria-label={`${isSelected ? deselectLabel : selectLabel} ${item.title}`} aria-pressed={isSelected}>
             <span className="selection-check">{isSelected && <Check size={15} />}</span>

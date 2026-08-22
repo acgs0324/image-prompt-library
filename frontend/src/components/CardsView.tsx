@@ -1,4 +1,4 @@
-import type { ItemSortMode, ItemSummary } from '../types';
+import type { ImageRecord, ItemSortMode, ItemSummary, ResultPresentation } from '../types';
 import type { Translator } from '../utils/i18n';
 import ItemCard from './ItemCard';
 import ScopeHeader from './ScopeHeader';
@@ -23,12 +23,14 @@ export default function CardsView({
   clusterName,
   hasActiveSearch = false,
   onClearCluster,
+  resultPresentation,
+  onResultPresentation,
 }: {
   items: ItemSummary[];
   loading?: boolean;
   emptyMode?: 'first-run' | 'no-results';
   t: Translator;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, imageId?: string) => void;
   onFavorite?: (id: string) => void;
   onEdit?: (item: ItemSummary) => void;
   editingItemId?: string;
@@ -43,6 +45,8 @@ export default function CardsView({
   clusterName?: string;
   hasActiveSearch?: boolean;
   onClearCluster: () => void;
+  resultPresentation: ResultPresentation;
+  onResultPresentation: (presentation: ResultPresentation) => void;
 }) {
   const showActions = Boolean(onFavorite && onEdit) && !onToggleSelection;
   if (!items.length && loading) {
@@ -115,8 +119,15 @@ export default function CardsView({
     );
   }
 
-  const renderCard = (item: ItemSummary) => (
-    <ItemCard key={item.id} t={t} item={item} onOpen={onOpen} onFavorite={onFavorite} onEdit={onEdit} editBusy={editingItemId === item.id} onToggleSelection={onToggleSelection} isSelecting={Boolean(onToggleSelection)} isSelected={Boolean(selectedIds?.has(item.id))} onCopyPrompt={onCopyPrompt} showActions={showActions} />
+  const effectivePresentation = onToggleSelection ? 'stacked' : resultPresentation;
+  const cardEntries: Array<{ item: ItemSummary; image?: ImageRecord; resultIndex?: number; resultCount: number }> = items.flatMap(item => {
+    const resultImages = item.result_images || [];
+    if (effectivePresentation !== 'all' || resultImages.length < 2) return [{ item, resultCount: resultImages.length }];
+    return resultImages.map((image, resultIndex) => ({ item, image, resultIndex, resultCount: resultImages.length }));
+  });
+
+  const renderCard = ({ item, image, resultIndex, resultCount }: (typeof cardEntries)[number]) => (
+    <ItemCard key={image ? `${item.id}:${image.id}` : item.id} t={t} item={item} displayImage={image} resultIndex={resultIndex} resultCount={resultCount} onOpen={onOpen} onFavorite={onFavorite} onEdit={onEdit} editBusy={editingItemId === item.id} onToggleSelection={onToggleSelection} isSelecting={Boolean(onToggleSelection)} isSelected={Boolean(selectedIds?.has(item.id))} onCopyPrompt={onCopyPrompt} showActions={showActions} />
   );
 
   return (
@@ -128,11 +139,13 @@ export default function CardsView({
         countLabel={t('referencesShown')}
         sort={sort}
         onSort={onSort}
+        resultPresentation={effectivePresentation}
+        onResultPresentation={onToggleSelection ? undefined : onResultPresentation}
         backLabel={clusterName ? t(hasActiveSearch ? 'searchResults' : 'allReferences') : undefined}
         onBack={clusterName ? onClearCluster : undefined}
       />
-      <section className={`cards-grid masonry-like responsive-cards-grid${onToggleSelection ? ' is-selecting' : ''}${clusterName && items.length <= 8 ? ` is-sparse sparse-count-${items.length}` : ''}`}>
-        {items.map(renderCard)}
+      <section className={`cards-grid masonry-like responsive-cards-grid${onToggleSelection ? ' is-selecting' : ''}${clusterName && cardEntries.length <= 8 ? ` is-sparse sparse-count-${cardEntries.length}` : ''}`} data-result-presentation={effectivePresentation}>
+        {cardEntries.map(renderCard)}
       </section>
     </>
   );

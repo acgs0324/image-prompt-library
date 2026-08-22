@@ -28,7 +28,7 @@ export default function ItemEditorModal({
   item,
   initialPrompt,
   initialPromptLanguage = 'en',
-  initialResultFile,
+  initialResultFiles,
   t,
   clusters,
   tags: existingTags,
@@ -40,7 +40,7 @@ export default function ItemEditorModal({
   item?: ItemDetail;
   initialPrompt?: string;
   initialPromptLanguage?: 'en' | 'zh_hant' | 'zh_hans';
-  initialResultFile?: File;
+  initialResultFiles?: File[];
   t: Translator;
   clusters: ClusterRecord[];
   tags: TagRecord[];
@@ -61,7 +61,7 @@ export default function ItemEditorModal({
   const [zhHansPrompt, setZhHansPrompt] = useState(!item && initialPromptLanguage === 'zh_hans' ? initialPrompt || '' : promptText(item, 'zh_hans'));
   const [englishPrompt, setEnglishPrompt] = useState(!item && initialPromptLanguage === 'en' ? initialPrompt || '' : promptText(item, 'en'));
   const [originalLanguage, setOriginalLanguage] = useState(item ? initialOriginalLanguage(item) : initialPromptLanguage);
-  const [resultFile, setResultFile] = useState<File | undefined>(item ? undefined : initialResultFile);
+  const [resultFiles, setResultFiles] = useState<File[]>(item ? [] : initialResultFiles || []);
   const [referenceFile, setReferenceFile] = useState<File>();
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -82,7 +82,7 @@ export default function ItemEditorModal({
 
   const hasExistingResultImage = Boolean(persistedItem?.images?.some(image => image.role === 'result_image'));
   const hasPrompt = Boolean(zhHantPrompt.trim() || zhHansPrompt.trim() || englishPrompt.trim());
-  const missingRequiredImage = !hasExistingResultImage && !resultFile;
+  const missingRequiredImage = !hasExistingResultImage && resultFiles.length === 0;
   const [saveError, setSaveError] = useState('');
   const filteredClusters = useMemo(() => {
     const query = cluster.trim().toLowerCase();
@@ -136,12 +136,12 @@ export default function ItemEditorModal({
       const createdNewItem = !persistedItem;
       const saved = persistedItem ? await api.updateItem(persistedItem.id, payload) : await api.createItem(payload);
       setPersistedItem(saved);
-      let resultUploaded = false;
+      let resultUploadedCount = 0;
       let referenceUploaded = false;
       try {
-        if (resultFile) {
+        for (const resultFile of resultFiles) {
           await api.uploadImage(saved.id, resultFile, 'result_image');
-          resultUploaded = true;
+          resultUploadedCount += 1;
         }
         if (referenceFile) {
           await api.uploadImage(saved.id, referenceFile, 'reference_image');
@@ -156,7 +156,7 @@ export default function ItemEditorModal({
           } catch {
             const reconciled = await api.item(saved.id).catch(() => undefined);
             setPersistedItem(reconciled || saved);
-            if (resultUploaded && reconciled?.images.some(image => image.role === 'result_image')) setResultFile(undefined);
+            if (resultUploadedCount > 0 && reconciled?.images.some(image => image.role === 'result_image')) setResultFiles(current => current.slice(resultUploadedCount));
             if (referenceUploaded && reconciled?.images.some(image => image.role === 'reference_image')) setReferenceFile(undefined);
             onSaved();
             setSaveError(t('saveRollbackFailed'));
@@ -165,13 +165,13 @@ export default function ItemEditorModal({
         }
         const reconciled = await api.item(saved.id).catch(() => undefined);
         setPersistedItem(reconciled || saved);
-        if (resultUploaded && reconciled?.images.some(image => image.role === 'result_image')) setResultFile(undefined);
+        if (resultUploadedCount > 0 && reconciled?.images.some(image => image.role === 'result_image')) setResultFiles(current => current.slice(resultUploadedCount));
         if (referenceUploaded && reconciled?.images.some(image => image.role === 'reference_image')) setReferenceFile(undefined);
         onSaved();
         setSaveError(t('savePartiallyCompleted'));
         return;
       }
-      setResultFile(undefined);
+      setResultFiles([]);
       setReferenceFile(undefined);
       onSaved();
       beginClose();
@@ -272,9 +272,9 @@ export default function ItemEditorModal({
           </label>
           <label className={`drop-zone result-drop-zone ${missingRequiredImage ? 'required' : ''}`}>
             <ImagePlus size={24} />
-            <strong>{resultFile ? resultFile.name : hasExistingResultImage ? t('resultImageAlreadySaved') : t('resultImageRequired')}</strong>
+            <strong>{resultFiles.length > 1 ? `${resultFiles.length} ${t('resultImagesSelected')}` : resultFiles[0]?.name || (hasExistingResultImage ? t('resultImageAlreadySaved') : t('resultImageRequired'))}</strong>
             <span>{t('resultImageHelp')}</span>
-            <input type="file" accept="image/*" required={!hasExistingResultImage} onChange={e => setResultFile(e.target.files?.[0])} />
+            <input type="file" accept="image/*" multiple required={!hasExistingResultImage} onChange={e => setResultFiles(Array.from(e.target.files || []))} />
           </label>
           <label className="drop-zone reference-drop-zone">
             <ImagePlus size={24} />

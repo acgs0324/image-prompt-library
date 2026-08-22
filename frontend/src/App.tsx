@@ -8,13 +8,14 @@ import ExploreView from './components/ExploreView';
 import CardsView from './components/CardsView';
 import ItemDetailModal from './components/ItemDetailModal';
 import ItemEditorModal from './components/ItemEditorModal';
+import PasteImageCountModal from './components/PasteImageCountModal';
 import GenerationPanel from './components/GenerationPanel';
 import GenerationQueueDrawer from './components/GenerationQueueDrawer';
 import ConfigPanel from './components/ConfigPanel';
 import { useDebouncedValue } from './hooks/useDebouncedValue';
 import { useItemsQuery } from './hooks/useItemsQuery';
 import { useModalFocus } from './hooks/useModalFocus';
-import type { AppearancePreset, AppConfig, AppUpdateStatus, ClusterRecord, GenerationJobRecord, ItemBatchAction, ItemDetail, ItemSortMode, ItemSummary, TagRecord, ViewMode } from './types';
+import type { AppearancePreset, AppConfig, AppUpdateStatus, ClusterRecord, GenerationJobRecord, ItemBatchAction, ItemDetail, ItemSortMode, ItemSummary, ResultPresentation, TagRecord, ViewMode } from './types';
 import { copyTextToClipboard } from './utils/clipboard';
 import { localizedDemoTitle } from './utils/demoTitles';
 import { APPEARANCE_STORAGE_KEY, applyAppearance, loadAppearance } from './utils/appearance';
@@ -25,6 +26,7 @@ import { DEFAULT_ITEM_SORT, parseSearchSortQuery, parseStructuredSearchChips, re
 const UI_LANGUAGE_STORAGE_KEY = 'image-prompt-library.ui_language';
 const PROMPT_LANGUAGE_STORAGE_KEY = 'image-prompt-library.preferred_prompt_language';
 const VIEW_STORAGE_KEY = 'image-prompt-library.view_mode.v2';
+const RESULT_PRESENTATION_STORAGE_KEY = 'image-prompt-library.result_presentation.v1';
 const FRONTEND_BUILD_VERSION = import.meta.env.VITE_APP_VERSION || '';
 const FRONTEND_VERSION_RELOAD_STORAGE_KEY = 'image-prompt-library.frontend_version_reload_target.v1';
 
@@ -56,6 +58,11 @@ function loadPreferredView(): ViewMode {
   const savedView = window.localStorage.getItem(VIEW_STORAGE_KEY);
   if (savedView === 'explore' || savedView === 'cards') return savedView;
   return 'cards';
+}
+
+function loadResultPresentation(): ResultPresentation {
+  if (typeof window === 'undefined') return 'stacked';
+  return window.localStorage.getItem(RESULT_PRESENTATION_STORAGE_KEY) === 'all' ? 'all' : 'stacked';
 }
 
 function localizedClusterName(cluster: ClusterRecord | undefined, language: UiLanguage) {
@@ -95,9 +102,11 @@ export default function App() {
   const libraryTotalRequestRef = useRef(0);
   const [tags, setTags] = useState<TagRecord[]>([]);
   const [detailId, setDetailId] = useState<string>();
+  const [detailImageId, setDetailImageId] = useState<string>();
   const [editing, setEditing] = useState<ItemDetail | undefined>();
   const [editorOpen, setEditorOpen] = useState(false);
-  const [newItemDefaults, setNewItemDefaults] = useState<{ prompt?: string; promptLanguage?: 'en' | 'zh_hant' | 'zh_hans'; resultFile?: File }>();
+  const [newItemDefaults, setNewItemDefaults] = useState<{ prompt?: string; promptLanguage?: 'en' | 'zh_hant' | 'zh_hans'; resultFiles?: File[] }>();
+  const [pendingLibraryPaste, setPendingLibraryPaste] = useState<string>();
   const libraryPasteRequestRef = useRef(0);
   const [itemsReloadKey, setItemsReloadKey] = useState(0);
   const [uiLanguage, setUiLanguage] = useState<UiLanguage>(loadUiLanguage);
@@ -117,6 +126,7 @@ export default function App() {
   const [editingItemId, setEditingItemId] = useState<string>();
   const [appConfig, setAppConfig] = useState<AppConfig>();
   const [selectionMode, setSelectionMode] = useState(false);
+  const [resultPresentation, setResultPresentation] = useState<ResultPresentation>(loadResultPresentation);
   const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(() => new Set());
   const [batchBusy, setBatchBusy] = useState(false);
   const batchActionInFlightRef = useRef(false);
@@ -243,7 +253,7 @@ export default function App() {
   const saved = () => { refreshClusters(); refreshLibraryTotal(); refreshTags(); setItemsReloadKey(k => k + 1); };
   const clearSelection = () => setSelectedItemIds(new Set());
   const exitSelectionMode = () => { setSelectionMode(false); clearSelection(); };
-  const deleted = () => { setDetailId(undefined); setEditing(undefined); setFocusedGenerationJobId(undefined); setGenerationSourceItem(undefined); exitSelectionMode(); refreshClusters(); refreshLibraryTotal(); refreshTags(); setItemsReloadKey(k => k + 1); };
+  const deleted = () => { setDetailId(undefined); setDetailImageId(undefined); setEditing(undefined); setFocusedGenerationJobId(undefined); setGenerationSourceItem(undefined); exitSelectionMode(); refreshClusters(); refreshLibraryTotal(); refreshTags(); setItemsReloadKey(k => k + 1); };
   const refreshAfterBatch = () => { refreshClusters(); refreshLibraryTotal(); refreshTags(); setItemsReloadKey(k => k + 1); };
   const updatePreferredLanguage = (language: PromptCopyLanguage) => {
     setPreferredLanguage(language);
@@ -256,6 +266,14 @@ export default function App() {
   const updateAppearance = (nextAppearance: AppearancePreset) => {
     setAppearance(nextAppearance);
     window.localStorage.setItem(APPEARANCE_STORAGE_KEY, nextAppearance);
+  };
+  const updateResultPresentation = (nextPresentation: ResultPresentation) => {
+    setResultPresentation(nextPresentation);
+    window.localStorage.setItem(RESULT_PRESENTATION_STORAGE_KEY, nextPresentation);
+  };
+  const openItemDetail = (id: string, imageId?: string) => {
+    setDetailImageId(imageId);
+    setDetailId(id);
   };
   const cancelPendingEdit = () => {
     editItemRequestRef.current += 1;
@@ -325,37 +343,43 @@ export default function App() {
     : undefined;
   const openNewItemEditor = () => { generationJobRequestRef.current += 1; cancelPendingEdit(); setEditing(undefined); setNewItemDefaults(undefined); setEditorOpen(true); };
   useEffect(() => {
-    if (view !== 'cards' || isDemoMode || selectionMode || !hasChosenUiLanguage || filtersOpen || configOpen || detailId || editorOpen || standaloneGenerationOpen) return undefined;
+    if (view !== 'cards' || isDemoMode || selectionMode || !hasChosenUiLanguage || filtersOpen || configOpen || detailId || editorOpen || pendingLibraryPaste || standaloneGenerationOpen) return undefined;
     const handleLibraryPaste = (event: ClipboardEvent) => {
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
       const prompt = event.clipboardData?.getData('text/plain').trim();
       if (!prompt) return;
       event.preventDefault();
-      const requestId = ++libraryPasteRequestRef.current;
-      void api.latestDownloadImage().then(resultFile => {
-        if (libraryPasteRequestRef.current !== requestId) return;
-        const promptLanguage = preferredLanguage === 'zh_hant' || preferredLanguage === 'zh_hans' ? preferredLanguage : 'en';
-        cancelPendingEdit();
-        setEditing(undefined);
-        setNewItemDefaults({ prompt, promptLanguage, resultFile });
-        setEditorOpen(true);
-      }).catch(() => {
-        if (libraryPasteRequestRef.current !== requestId) return;
-        const promptLanguage = preferredLanguage === 'zh_hant' || preferredLanguage === 'zh_hans' ? preferredLanguage : 'en';
-        cancelPendingEdit();
-        setEditing(undefined);
-        setNewItemDefaults({ prompt, promptLanguage });
-        setEditorOpen(true);
-        setToast({ title: t('loadFailed'), tone: 'error' });
-      });
+      setPendingLibraryPaste(prompt);
     };
     window.addEventListener('paste', handleLibraryPaste);
     return () => {
       window.removeEventListener('paste', handleLibraryPaste);
       libraryPasteRequestRef.current += 1;
     };
-  }, [configOpen, detailId, editorOpen, filtersOpen, hasChosenUiLanguage, preferredLanguage, selectionMode, standaloneGenerationOpen, t, view]);
+  }, [configOpen, detailId, editorOpen, filtersOpen, hasChosenUiLanguage, pendingLibraryPaste, selectionMode, standaloneGenerationOpen, view]);
+  const confirmLibraryPaste = (imageCount: number) => {
+    const prompt = pendingLibraryPaste;
+    if (!prompt || !Number.isInteger(imageCount) || imageCount < 1 || imageCount > 100) return;
+    setPendingLibraryPaste(undefined);
+    const requestId = ++libraryPasteRequestRef.current;
+    void api.recentDownloadImages(imageCount).then(resultFiles => {
+      if (libraryPasteRequestRef.current !== requestId) return;
+      const promptLanguage = preferredLanguage === 'zh_hant' || preferredLanguage === 'zh_hans' ? preferredLanguage : 'en';
+      cancelPendingEdit();
+      setEditing(undefined);
+      setNewItemDefaults({ prompt, promptLanguage, resultFiles });
+      setEditorOpen(true);
+    }).catch(() => {
+      if (libraryPasteRequestRef.current !== requestId) return;
+      const promptLanguage = preferredLanguage === 'zh_hant' || preferredLanguage === 'zh_hans' ? preferredLanguage : 'en';
+      cancelPendingEdit();
+      setEditing(undefined);
+      setNewItemDefaults({ prompt, promptLanguage });
+      setEditorOpen(true);
+      setToast({ title: t('loadFailed'), tone: 'error' });
+    });
+  };
   const openFilters = () => { generationJobRequestRef.current += 1; cancelPendingEdit(); setConfigOpen(false); setFocusConfigProviders(false); setGenerationQueueOpen(false); setFiltersOpen(true); };
   const openConfig = () => { generationJobRequestRef.current += 1; cancelPendingEdit(); setFiltersOpen(false); setFocusConfigProviders(false); setGenerationQueueOpen(false); setConfigOpen(true); };
   const closeConfig = () => { setConfigOpen(false); setFocusConfigProviders(false); };
@@ -420,6 +444,7 @@ export default function App() {
   };
   const closeItemDetail = () => {
     setDetailId(undefined);
+    setDetailImageId(undefined);
     setFocusedGenerationJobId(undefined);
   };
   const favorite = (id: string) => { api.favorite(id).then(saved).catch(() => undefined); };
@@ -557,8 +582,8 @@ export default function App() {
         </div>
       )}
       {(!error || localizedData.items.length > 0) && (view === 'explore'
-        ? <ExploreView t={t} clusters={localizedClusters} items={localizedData.items} total={localizedData.total} hasActiveSearch={Boolean(parsedSearchQuery.q.trim())} searchQuery={parsedSearchQuery.q} loading={contentLoading} sort={activeSort} onSort={updateSort} onOpenCollection={selectCluster} onOpen={setDetailId} onCopyPrompt={copyPrompt} onAdd={isDemoMode ? undefined : openNewItemEditor} />
-        : <CardsView t={t} items={localizedData.items} loading={contentLoading} emptyMode={emptyMode} total={localizedData.total} sort={activeSort} onSort={updateSort} clusterName={localizedClusterName(selectedCluster, uiLanguage)} hasActiveSearch={Boolean(parsedSearchQuery.q.trim())} onClearCluster={clearCluster} onOpen={setDetailId} onFavorite={isDemoMode ? undefined : favorite} onEdit={isDemoMode ? undefined : editSummary} editingItemId={editingItemId} onToggleSelection={selectionMode ? toggleSelectedItem : undefined} selectedIds={selectedItemIds} onCopyPrompt={copyPrompt} onAdd={isDemoMode ? undefined : openNewItemEditor} onOpenConfig={openConfig} />)}
+        ? <ExploreView t={t} clusters={localizedClusters} items={localizedData.items} total={localizedData.total} hasActiveSearch={Boolean(parsedSearchQuery.q.trim())} searchQuery={parsedSearchQuery.q} loading={contentLoading} sort={activeSort} onSort={updateSort} onOpenCollection={selectCluster} onOpen={id => openItemDetail(id)} onCopyPrompt={copyPrompt} onAdd={isDemoMode ? undefined : openNewItemEditor} />
+        : <CardsView t={t} items={localizedData.items} loading={contentLoading} emptyMode={emptyMode} total={localizedData.total} sort={activeSort} onSort={updateSort} clusterName={localizedClusterName(selectedCluster, uiLanguage)} hasActiveSearch={Boolean(parsedSearchQuery.q.trim())} onClearCluster={clearCluster} onOpen={openItemDetail} onFavorite={isDemoMode ? undefined : favorite} onEdit={isDemoMode ? undefined : editSummary} editingItemId={editingItemId} onToggleSelection={selectionMode ? toggleSelectedItem : undefined} selectedIds={selectedItemIds} onCopyPrompt={copyPrompt} onAdd={isDemoMode ? undefined : openNewItemEditor} onOpenConfig={openConfig} resultPresentation={resultPresentation} onResultPresentation={updateResultPresentation} />)}
     </main>
     </div>
     {view === 'cards' && selectionMode && !isDemoMode && (
@@ -587,10 +612,11 @@ export default function App() {
         </div>
       </div>
     )}
-    {!standaloneGenerationOpen && detailId && <ItemDetailModal key={detailId} t={t} id={detailId} uiLanguage={uiLanguage} preferredLanguage={preferredLanguage} clusters={localizedClusters} tags={tags} onClose={closeItemDetail} onCopyPrompt={showCopyToast} onChanged={saved} onDelete={isDemoMode ? undefined : deleteDetail} onOpenItem={setDetailId} onGenerate={openGenerationFromDetail} onEdit={(item) => { closeItemDetail(); setEditing(item); setEditorOpen(true); }} showMutations={!isDemoMode} showManagementActions={showManagementActions} canGenerate={!isDemoMode} />}
+    {!standaloneGenerationOpen && detailId && <ItemDetailModal key={detailId} t={t} id={detailId} initialImageId={detailImageId} uiLanguage={uiLanguage} preferredLanguage={preferredLanguage} clusters={localizedClusters} tags={tags} onClose={closeItemDetail} onCopyPrompt={showCopyToast} onChanged={saved} onDelete={isDemoMode ? undefined : deleteDetail} onOpenItem={id => openItemDetail(id)} onGenerate={openGenerationFromDetail} onEdit={(item) => { closeItemDetail(); setEditing(item); setEditorOpen(true); }} showMutations={!isDemoMode} showManagementActions={showManagementActions} canGenerate={!isDemoMode} />}
+    {pendingLibraryPaste && <PasteImageCountModal t={t} onCancel={() => setPendingLibraryPaste(undefined)} onConfirm={confirmLibraryPaste} />}
     {toast && <div className={`toast copy-toast elegant-toast ${toast.tone}${toastClosing ? ' is-closing' : ''}`} role="status"><span className="toast-icon">{toast.tone === 'success' ? <Check size={16} /> : <XCircle size={16} />}</span><span className="toast-title">{toast.title}</span></div>}
-    {editorOpen && <ItemEditorModal t={t} item={editing} initialPrompt={newItemDefaults?.prompt} initialPromptLanguage={newItemDefaults?.promptLanguage} initialResultFile={newItemDefaults?.resultFile} clusters={localizedClusters} tags={tags} onClose={() => setEditorOpen(false)} onSaved={saved} onDeleted={deleted} allowDelete={showManagementActions} />}
-    {standaloneGenerationOpen && <GenerationPanel item={generationSourceItem} t={t} preferredLanguage={preferredLanguage} clusters={localizedClusters} tags={tags} promptVariablesEnabled={Boolean(appConfig?.features?.camelot?.percival)} initialJobId={focusedGenerationJobId} onClose={closeStandaloneGeneration} onOpenProviders={openProviders} onQueueChanged={() => setGenerationQueueRefreshKey(key => key + 1)} onAccepted={(item, message) => { saved(); setToast({ title: message || t('saveReference'), tone: 'success' }); if (item?.id) setDetailId(item.id); }} />}
+    {editorOpen && <ItemEditorModal t={t} item={editing} initialPrompt={newItemDefaults?.prompt} initialPromptLanguage={newItemDefaults?.promptLanguage} initialResultFiles={newItemDefaults?.resultFiles} clusters={localizedClusters} tags={tags} onClose={() => setEditorOpen(false)} onSaved={saved} onDeleted={deleted} allowDelete={showManagementActions} />}
+    {standaloneGenerationOpen && <GenerationPanel item={generationSourceItem} t={t} preferredLanguage={preferredLanguage} clusters={localizedClusters} tags={tags} promptVariablesEnabled={Boolean(appConfig?.features?.camelot?.percival)} initialJobId={focusedGenerationJobId} onClose={closeStandaloneGeneration} onOpenProviders={openProviders} onQueueChanged={() => setGenerationQueueRefreshKey(key => key + 1)} onAccepted={(item, message) => { saved(); setToast({ title: message || t('saveReference'), tone: 'success' }); if (item?.id) openItemDetail(item.id); }} />}
     </div>
   </div>
 }

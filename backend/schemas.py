@@ -103,6 +103,7 @@ class ItemSummary(BaseModel):
     prompts: List[PromptRecord] = Field(default_factory=list)
     prompt_snippet: Optional[str] = None
     first_image: Optional[ImageRecord] = None
+    result_images: List[ImageRecord] = Field(default_factory=list)
     rating: int = 0
     favorite: bool = False
     archived: bool = False
