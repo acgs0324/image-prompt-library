@@ -66,7 +66,11 @@ def frontend_file_response(path: Path, *, is_index: bool) -> FileResponse:
     return FileResponse(path, headers=headers)
 
 
-def create_app(library_path: Path | str | None = None, frontend_dist_path: Path | str | None = None) -> FastAPI:
+def create_app(
+    library_path: Path | str | None = None,
+    frontend_dist_path: Path | str | None = None,
+    downloads_path: Path | str | None = None,
+) -> FastAPI:
     library = resolve_library_path(library_path)
     validate_app_owned_paths(library)
     frontend_dist = Path(frontend_dist_path).resolve() if frontend_dist_path is not None else DEFAULT_FRONTEND_DIST_PATH.resolve()
@@ -86,6 +90,7 @@ def create_app(library_path: Path | str | None = None, frontend_dist_path: Path 
     app = FastAPI(title="Image Prompt Library", version=APP_VERSION, lifespan=lifespan)
     app.state.library_path = library
     app.state.frontend_dist_path = frontend_dist
+    app.state.downloads_path = Path(downloads_path).expanduser() if downloads_path is not None else Path.home() / "Downloads"
     app.add_middleware(CORSMiddleware, allow_origins=["http://127.0.0.1:5177", "http://localhost:5177"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
     @app.middleware("http")

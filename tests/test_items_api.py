@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 from io import BytesIO
@@ -499,6 +501,37 @@ def test_image_upload_persists_result_and_reference_roles(tmp_path):
     assert reference.status_code == 200
     assert invalid.status_code == 400
     assert [image["role"] for image in detail["images"]] == ["result_image", "reference_image"]
+
+
+def test_latest_download_image_returns_newest_valid_supported_image(tmp_path):
+    downloads = tmp_path / "Downloads"
+    downloads.mkdir()
+    older = downloads / "older.png"
+    newest_invalid = downloads / "newest.png"
+    newest_valid = downloads / "newest-valid.jpg"
+    older.write_bytes(png_bytes(color=(1, 2, 3)))
+    newest_valid.write_bytes(png_bytes(color=(4, 5, 6)))
+    newest_invalid.write_bytes(b"not an image")
+    os.utime(older, ns=(1, 1))
+    os.utime(newest_valid, ns=(2, 2))
+    os.utime(newest_invalid, ns=(3, 3))
+
+    response = TestClient(create_app(library_path=tmp_path / "library", downloads_path=downloads)).get("/api/local/latest-download-image")
+
+    assert response.status_code == 200
+    assert response.content == newest_valid.read_bytes()
+    assert response.headers["x-image-filename"] == "newest-valid.jpg"
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_latest_download_image_returns_404_for_missing_image(tmp_path):
+    downloads = tmp_path / "Downloads"
+    downloads.mkdir()
+    (downloads / "notes.txt").write_text("not an image")
+
+    response = TestClient(create_app(library_path=tmp_path / "library", downloads_path=downloads)).get("/api/local/latest-download-image")
+
+    assert response.status_code == 404
 
 
 def test_result_image_is_primary_even_when_reference_uploaded_first(tmp_path):

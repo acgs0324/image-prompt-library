@@ -243,6 +243,23 @@ test('Library keeps one contextual scope, sort, and first-run count', () => {
   assert.match(firstRunHtml, /<select\b[^>]*aria-label="Sort"/);
 });
 
+test('Library canvas paste opens a prefilled new reference with the latest Downloads image', async () => {
+  const [app, client, editor] = await Promise.all([
+    readFile(new URL('../frontend/src/App.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../frontend/src/api/client.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../frontend/src/components/ItemEditorModal.tsx', import.meta.url), 'utf8'),
+  ]);
+
+  assert.match(app, /view !== 'cards'/);
+  assert.match(app, /addEventListener\('paste', handleLibraryPaste\)/);
+  assert.match(app, /closest\('input, textarea, select, \[contenteditable="true"\]'\)/);
+  assert.match(app, /api\.latestDownloadImage\(\)/);
+  assert.match(app, /setNewItemDefaults\(\{ prompt, promptLanguage, resultFile \}\)/);
+  assert.match(client, /latestDownloadImage: \(\) => downloadFile\('\/api\/local\/latest-download-image'\)/);
+  assert.match(editor, /useState<File \| undefined>\(item \? undefined : initialResultFile\)/);
+  assert.match(editor, /!item && initialPromptLanguage === 'en' \? initialPrompt \|\| ''/);
+});
+
 test('empty work queue uses one composed state instead of four empty sections', () => {
   const html = renderToStaticMarkup(React.createElement(GenerationQueueDrawer, {
     t,

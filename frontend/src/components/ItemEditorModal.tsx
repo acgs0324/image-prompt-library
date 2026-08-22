@@ -26,6 +26,9 @@ function promptProvenance(language: string, originalLanguage: string) {
 
 export default function ItemEditorModal({
   item,
+  initialPrompt,
+  initialPromptLanguage = 'en',
+  initialResultFile,
   t,
   clusters,
   tags: existingTags,
@@ -35,6 +38,9 @@ export default function ItemEditorModal({
   allowDelete = true,
 }: {
   item?: ItemDetail;
+  initialPrompt?: string;
+  initialPromptLanguage?: 'en' | 'zh_hant' | 'zh_hans';
+  initialResultFile?: File;
   t: Translator;
   clusters: ClusterRecord[];
   tags: TagRecord[];
@@ -51,11 +57,11 @@ export default function ItemEditorModal({
   const [notes, setNotes] = useState(item?.notes || '');
   const [cluster, setCluster] = useState(item?.cluster?.name || '');
   const [tags, setTags] = useState(item?.tags.map(t => t.name).join(', ') || '');
-  const [zhHantPrompt, setZhHantPrompt] = useState(initialTraditionalPrompt(item));
-  const [zhHansPrompt, setZhHansPrompt] = useState(promptText(item, 'zh_hans'));
-  const [englishPrompt, setEnglishPrompt] = useState(promptText(item, 'en'));
-  const [originalLanguage, setOriginalLanguage] = useState(initialOriginalLanguage(item));
-  const [resultFile, setResultFile] = useState<File>();
+  const [zhHantPrompt, setZhHantPrompt] = useState(!item && initialPromptLanguage === 'zh_hant' ? initialPrompt || '' : initialTraditionalPrompt(item));
+  const [zhHansPrompt, setZhHansPrompt] = useState(!item && initialPromptLanguage === 'zh_hans' ? initialPrompt || '' : promptText(item, 'zh_hans'));
+  const [englishPrompt, setEnglishPrompt] = useState(!item && initialPromptLanguage === 'en' ? initialPrompt || '' : promptText(item, 'en'));
+  const [originalLanguage, setOriginalLanguage] = useState(item ? initialOriginalLanguage(item) : initialPromptLanguage);
+  const [resultFile, setResultFile] = useState<File | undefined>(item ? undefined : initialResultFile);
   const [referenceFile, setReferenceFile] = useState<File>();
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);

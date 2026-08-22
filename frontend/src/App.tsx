@@ -97,6 +97,8 @@ export default function App() {
   const [detailId, setDetailId] = useState<string>();
   const [editing, setEditing] = useState<ItemDetail | undefined>();
   const [editorOpen, setEditorOpen] = useState(false);
+  const [newItemDefaults, setNewItemDefaults] = useState<{ prompt?: string; promptLanguage?: 'en' | 'zh_hant' | 'zh_hans'; resultFile?: File }>();
+  const libraryPasteRequestRef = useRef(0);
   const [itemsReloadKey, setItemsReloadKey] = useState(0);
   const [uiLanguage, setUiLanguage] = useState<UiLanguage>(loadUiLanguage);
   const [hasChosenUiLanguage, setHasChosenUiLanguage] = useState(loadHasChosenUiLanguage);
@@ -321,7 +323,39 @@ export default function App() {
   const emptyMode = currentScopeSettled
     ? (!isDemoMode && localizedData.items.length === 0 && !q.trim() && !clusterId ? 'first-run' : 'no-results')
     : undefined;
-  const openNewItemEditor = () => { generationJobRequestRef.current += 1; cancelPendingEdit(); setEditing(undefined); setEditorOpen(true); };
+  const openNewItemEditor = () => { generationJobRequestRef.current += 1; cancelPendingEdit(); setEditing(undefined); setNewItemDefaults(undefined); setEditorOpen(true); };
+  useEffect(() => {
+    if (view !== 'cards' || isDemoMode || selectionMode || !hasChosenUiLanguage || filtersOpen || configOpen || detailId || editorOpen || standaloneGenerationOpen) return undefined;
+    const handleLibraryPaste = (event: ClipboardEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      const prompt = event.clipboardData?.getData('text/plain').trim();
+      if (!prompt) return;
+      event.preventDefault();
+      const requestId = ++libraryPasteRequestRef.current;
+      void api.latestDownloadImage().then(resultFile => {
+        if (libraryPasteRequestRef.current !== requestId) return;
+        const promptLanguage = preferredLanguage === 'zh_hant' || preferredLanguage === 'zh_hans' ? preferredLanguage : 'en';
+        cancelPendingEdit();
+        setEditing(undefined);
+        setNewItemDefaults({ prompt, promptLanguage, resultFile });
+        setEditorOpen(true);
+      }).catch(() => {
+        if (libraryPasteRequestRef.current !== requestId) return;
+        const promptLanguage = preferredLanguage === 'zh_hant' || preferredLanguage === 'zh_hans' ? preferredLanguage : 'en';
+        cancelPendingEdit();
+        setEditing(undefined);
+        setNewItemDefaults({ prompt, promptLanguage });
+        setEditorOpen(true);
+        setToast({ title: t('loadFailed'), tone: 'error' });
+      });
+    };
+    window.addEventListener('paste', handleLibraryPaste);
+    return () => {
+      window.removeEventListener('paste', handleLibraryPaste);
+      libraryPasteRequestRef.current += 1;
+    };
+  }, [configOpen, detailId, editorOpen, filtersOpen, hasChosenUiLanguage, preferredLanguage, selectionMode, standaloneGenerationOpen, t, view]);
   const openFilters = () => { generationJobRequestRef.current += 1; cancelPendingEdit(); setConfigOpen(false); setFocusConfigProviders(false); setGenerationQueueOpen(false); setFiltersOpen(true); };
   const openConfig = () => { generationJobRequestRef.current += 1; cancelPendingEdit(); setFiltersOpen(false); setFocusConfigProviders(false); setGenerationQueueOpen(false); setConfigOpen(true); };
   const closeConfig = () => { setConfigOpen(false); setFocusConfigProviders(false); };
@@ -555,7 +589,7 @@ export default function App() {
     )}
     {!standaloneGenerationOpen && detailId && <ItemDetailModal key={detailId} t={t} id={detailId} uiLanguage={uiLanguage} preferredLanguage={preferredLanguage} clusters={localizedClusters} tags={tags} onClose={closeItemDetail} onCopyPrompt={showCopyToast} onChanged={saved} onDelete={isDemoMode ? undefined : deleteDetail} onOpenItem={setDetailId} onGenerate={openGenerationFromDetail} onEdit={(item) => { closeItemDetail(); setEditing(item); setEditorOpen(true); }} showMutations={!isDemoMode} showManagementActions={showManagementActions} canGenerate={!isDemoMode} />}
     {toast && <div className={`toast copy-toast elegant-toast ${toast.tone}${toastClosing ? ' is-closing' : ''}`} role="status"><span className="toast-icon">{toast.tone === 'success' ? <Check size={16} /> : <XCircle size={16} />}</span><span className="toast-title">{toast.title}</span></div>}
-    {editorOpen && <ItemEditorModal t={t} item={editing} clusters={localizedClusters} tags={tags} onClose={() => setEditorOpen(false)} onSaved={saved} onDeleted={deleted} allowDelete={showManagementActions} />}
+    {editorOpen && <ItemEditorModal t={t} item={editing} initialPrompt={newItemDefaults?.prompt} initialPromptLanguage={newItemDefaults?.promptLanguage} initialResultFile={newItemDefaults?.resultFile} clusters={localizedClusters} tags={tags} onClose={() => setEditorOpen(false)} onSaved={saved} onDeleted={deleted} allowDelete={showManagementActions} />}
     {standaloneGenerationOpen && <GenerationPanel item={generationSourceItem} t={t} preferredLanguage={preferredLanguage} clusters={localizedClusters} tags={tags} promptVariablesEnabled={Boolean(appConfig?.features?.camelot?.percival)} initialJobId={focusedGenerationJobId} onClose={closeStandaloneGeneration} onOpenProviders={openProviders} onQueueChanged={() => setGenerationQueueRefreshKey(key => key + 1)} onAccepted={(item, message) => { saved(); setToast({ title: message || t('saveReference'), tone: 'success' }); if (item?.id) setDetailId(item.id); }} />}
     </div>
   </div>
