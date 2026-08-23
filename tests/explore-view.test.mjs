@@ -868,6 +868,11 @@ test('Explore wiring preserves Library management, semantic appearance, and rest
   assert.match(editorModal, /for \(const referenceFile of referenceFiles\)/);
   assert.match(editorModal, /accept="image\/\*" multiple onChange=\{e => setReferenceFiles/);
   assert.match(editorModal, /referenceUploadedCount > 0.*current\.slice\(referenceUploadedCount\)/s);
+  assert.match(editorModal, /useState<ImageImportMode>\('move'\)/);
+  assert.match(editorModal, /aria-pressed=\{imageImportMode === 'move'\}/);
+  assert.match(editorModal, /api\.uploadImage\(saved\.id, resultFile, 'result_image', imageImportMode\)/);
+  assert.match(editorModal, /api\.uploadImage\(saved\.id, referenceFile, 'reference_image', imageImportMode\)/);
+  assert.match(editorModal, /createdNewItem && movedSourceCount === 0/);
   assert.match(itemCard, /onOpen\(item\.id, displayImage\?\.id\)/);
   assert.match(generationPanel, /data-modal-initial-focus/);
   assert.match(generationPanel, /handleModalKeyDown/);

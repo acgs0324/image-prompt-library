@@ -503,6 +503,64 @@ def test_image_upload_persists_result_and_reference_roles(tmp_path):
     assert [image["role"] for image in detail["images"]] == ["result_image", "reference_image"]
 
 
+def test_move_image_import_removes_verified_download_source_after_storage(tmp_path):
+    downloads = tmp_path / "Downloads"
+    downloads.mkdir()
+    source = downloads / "result.png"
+    source.write_bytes(png_bytes())
+    c = TestClient(create_app(library_path=tmp_path / "library", downloads_path=downloads))
+    item = c.post("/api/items", json=create_payload()).json()
+
+    response = c.post(
+        f"/api/items/{item['id']}/images",
+        data={"role": "result_image", "import_mode": "move"},
+        files={"file": (source.name, source.read_bytes(), "image/png")},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["source_removed"] is True
+    assert not source.exists()
+    assert c.get(f"/api/items/{item['id']}").json()["images"][0]["role"] == "result_image"
+
+
+def test_copy_image_import_keeps_download_source(tmp_path):
+    downloads = tmp_path / "Downloads"
+    downloads.mkdir()
+    source = downloads / "result.png"
+    source.write_bytes(png_bytes())
+    c = TestClient(create_app(library_path=tmp_path / "library", downloads_path=downloads))
+    item = c.post("/api/items", json=create_payload()).json()
+
+    response = c.post(
+        f"/api/items/{item['id']}/images",
+        data={"role": "result_image", "import_mode": "copy"},
+        files={"file": (source.name, source.read_bytes(), "image/png")},
+    )
+
+    assert response.status_code == 200
+    assert "source_removed" not in response.json()
+    assert source.exists()
+
+
+def test_move_image_import_rejects_nonmatching_download_source_without_storing(tmp_path):
+    downloads = tmp_path / "Downloads"
+    downloads.mkdir()
+    source = downloads / "result.png"
+    source.write_bytes(png_bytes(color=(1, 2, 3)))
+    c = TestClient(create_app(library_path=tmp_path / "library", downloads_path=downloads))
+    item = c.post("/api/items", json=create_payload()).json()
+
+    response = c.post(
+        f"/api/items/{item['id']}/images",
+        data={"role": "result_image", "import_mode": "move"},
+        files={"file": (source.name, png_bytes(color=(4, 5, 6)), "image/png")},
+    )
+
+    assert response.status_code == 409
+    assert source.exists()
+    assert c.get(f"/api/items/{item['id']}").json()["images"] == []
+
+
 def test_latest_download_image_returns_newest_valid_supported_image(tmp_path):
     downloads = tmp_path / "Downloads"
     downloads.mkdir()

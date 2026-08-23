@@ -1304,6 +1304,10 @@ body:has(.modal-backdrop),body:has(.drawer.open),body:has(.generation-queue-draw
 .prompt-field-zh-hant,.prompt-field-zh-hans{grid-column:auto}
 .prompt-field textarea{min-height:142px}
 .notes-field textarea{min-height:92px}
+.image-import-mode-field{grid-column:1/-1;padding:14px;border:1px solid var(--studio-hairline);border-radius:12px;background:rgba(244,240,231,.55)}
+.image-import-mode-control{width:min(100%,360px);border-radius:10px}
+.image-import-mode-control button{border-radius:7px}
+.image-import-mode-field small{color:var(--studio-muted);font-size:12px;line-height:1.45}
 .origin-marker{border-color:#cfc2c9;border-radius:7px;background:var(--studio-accent-soft);color:var(--studio-accent-strong)}
 .origin-marker.active{border-color:var(--studio-accent);background:var(--studio-accent);color:var(--studio-surface)}
 .result-drop-zone,.reference-drop-zone{

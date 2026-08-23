@@ -1,4 +1,4 @@
-import type { AppConfig, AppUpdateRequest, AppUpdateResult, AppUpdateStatus, CleanupApplyRequest, CleanupApplyResult, CleanupPreview, ClusterRecord, CodexNativeAuthPollRequest, CodexNativeAuthPollResponse, CodexNativeAuthStart, GenerationJobAcceptAsNewItemPayload, GenerationJobAcceptResult, GenerationJobCreate, GenerationJobList, GenerationJobRecord, GenerationJobRetryResult, GenerationJobSetCreate, GenerationJobSetRecord, GenerationProviderStatus, ItemBatchRequest, ItemBatchResult, ItemCreate, ItemDetail, ItemList, ItemSortMode, ItemSummary, TagRecord, UploadImageRole } from '../types';
+import type { AppConfig, AppUpdateRequest, AppUpdateResult, AppUpdateStatus, CleanupApplyRequest, CleanupApplyResult, CleanupPreview, ClusterRecord, CodexNativeAuthPollRequest, CodexNativeAuthPollResponse, CodexNativeAuthStart, GenerationJobAcceptAsNewItemPayload, GenerationJobAcceptResult, GenerationJobCreate, GenerationJobList, GenerationJobRecord, GenerationJobRetryResult, GenerationJobSetCreate, GenerationJobSetRecord, GenerationProviderStatus, ImageImportMode, ImageUploadResult, ItemBatchRequest, ItemBatchResult, ItemCreate, ItemDetail, ItemList, ItemSortMode, ItemSummary, TagRecord, UploadImageRole } from '../types';
 import { DEFAULT_ITEM_SORT } from '../utils/searchSort';
 
 const API = '';
@@ -145,7 +145,7 @@ export const api = isDemoMode ? {
   deleteItem: (_id: string) => demoReadOnly(),
   batchItems: (_payload: ItemBatchRequest) => demoReadOnly(),
   favorite: (_id: string) => demoReadOnly(),
-  uploadImage: (_id: string, _file: File, _role: UploadImageRole = 'result_image') => demoReadOnly(),
+  uploadImage: (_id: string, _file: File, _role: UploadImageRole = 'result_image', _importMode: ImageImportMode = 'copy') => demoReadOnly(),
   latestDownloadImage: () => demoReadOnly(),
   recentDownloadImages: (_count: number) => demoReadOnly(),
   generationProviders: () => Promise.resolve<GenerationProviderStatus[]>([
@@ -223,7 +223,7 @@ export const api = isDemoMode ? {
   deleteItem: (id: string) => json<ItemDetail>(`/api/items/${id}`, { method: 'DELETE' }),
   batchItems: (payload: ItemBatchRequest) => json<ItemBatchResult>('/api/items/batch', { method: 'POST', body: JSON.stringify(payload) }),
   favorite: (id: string) => json<ItemDetail>(`/api/items/${id}/favorite`, { method: 'POST' }),
-  uploadImage: (id: string, file: File, role: UploadImageRole = 'result_image') => { const fd = new FormData(); fd.set('file', file); fd.set('role', role); return json(`/api/items/${id}/images`, { method: 'POST', body: fd }); },
+  uploadImage: (id: string, file: File, role: UploadImageRole = 'result_image', importMode: ImageImportMode = 'copy') => { const fd = new FormData(); fd.set('file', file); fd.set('role', role); fd.set('import_mode', importMode); return json<ImageUploadResult>(`/api/items/${id}/images`, { method: 'POST', body: fd }); },
   latestDownloadImage: () => downloadFile('/api/local/latest-download-image'),
   recentDownloadImages,
   generationProviders: () => json<GenerationProviderStatus[]>('/api/generation-providers'),

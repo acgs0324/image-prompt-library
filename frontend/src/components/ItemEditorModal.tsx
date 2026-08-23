@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { ImagePlus, Trash2, X } from 'lucide-react';
 import { api } from '../api/client';
 import { useModalFocus } from '../hooks/useModalFocus';
-import type { ClusterRecord, ItemDetail, TagRecord } from '../types';
+import type { ClusterRecord, ImageImportMode, ItemDetail, TagRecord } from '../types';
 import type { Translator } from '../utils/i18n';
 
 function promptText(item: ItemDetail | undefined, language: string) {
@@ -63,6 +63,7 @@ export default function ItemEditorModal({
   const [originalLanguage, setOriginalLanguage] = useState(item ? initialOriginalLanguage(item) : initialPromptLanguage);
   const [resultFiles, setResultFiles] = useState<File[]>(item ? [] : initialResultFiles || []);
   const [referenceFiles, setReferenceFiles] = useState<File[]>([]);
+  const [imageImportMode, setImageImportMode] = useState<ImageImportMode>('move');
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
@@ -139,21 +140,27 @@ export default function ItemEditorModal({
       setPersistedItem(saved);
       let resultUploadedCount = 0;
       let referenceUploadedCount = 0;
+      let movedSourceCount = 0;
+      let moveCleanupWarning = false;
       try {
         for (const resultFile of resultFiles) {
-          await api.uploadImage(saved.id, resultFile, 'result_image');
+          const uploaded = await api.uploadImage(saved.id, resultFile, 'result_image', imageImportMode);
+          if (uploaded.source_removed) movedSourceCount += 1;
+          moveCleanupWarning ||= Boolean(uploaded.import_warning);
           resultUploadedCount += 1;
         }
         for (const referenceFile of referenceFiles) {
-          await api.uploadImage(saved.id, referenceFile, 'reference_image');
+          const uploaded = await api.uploadImage(saved.id, referenceFile, 'reference_image', imageImportMode);
+          if (uploaded.source_removed) movedSourceCount += 1;
+          moveCleanupWarning ||= Boolean(uploaded.import_warning);
           referenceUploadedCount += 1;
         }
       } catch {
-        if (createdNewItem) {
+        if (createdNewItem && movedSourceCount === 0) {
           try {
             await api.deleteItem(saved.id);
             setPersistedItem(undefined);
-            setSaveError(t('imageUploadFailed'));
+            setSaveError(imageImportMode === 'move' ? t('moveImportFailed') : t('imageUploadFailed'));
           } catch {
             const reconciled = await api.item(saved.id).catch(() => undefined);
             setPersistedItem(reconciled || saved);
@@ -169,12 +176,18 @@ export default function ItemEditorModal({
         if (resultUploadedCount > 0 && reconciled?.images.some(image => image.role === 'result_image')) setResultFiles(current => current.slice(resultUploadedCount));
         if (referenceUploadedCount > 0) setReferenceFiles(current => current.slice(referenceUploadedCount));
         onSaved();
-        setSaveError(t('savePartiallyCompleted'));
+        setSaveError(imageImportMode === 'move' ? t('moveImportFailed') : t('savePartiallyCompleted'));
         return;
       }
       setResultFiles([]);
       setReferenceFiles([]);
       onSaved();
+      if (moveCleanupWarning) {
+        const reconciled = await api.item(saved.id).catch(() => undefined);
+        setPersistedItem(reconciled || saved);
+        setSaveError(t('moveCleanupFailed'));
+        return;
+      }
       beginClose();
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : t('saveFailed'));
@@ -271,6 +284,14 @@ export default function ItemEditorModal({
             <span>{t('notes')}</span>
             <textarea placeholder={t('addNote')} value={notes} onChange={e => setNotes(e.target.value)} />
           </label>
+          <div className="field image-import-mode-field">
+            <span>{t('imageImportBehavior')}</span>
+            <div className="segmented-control image-import-mode-control" role="group" aria-label={t('imageImportBehavior')}>
+              <button type="button" className={imageImportMode === 'move' ? 'active' : ''} aria-pressed={imageImportMode === 'move'} onClick={() => setImageImportMode('move')}>{t('moveImages')}</button>
+              <button type="button" className={imageImportMode === 'copy' ? 'active' : ''} aria-pressed={imageImportMode === 'copy'} onClick={() => setImageImportMode('copy')}>{t('copyImages')}</button>
+            </div>
+            <small>{imageImportMode === 'move' ? t('moveImagesHelp') : t('copyImagesHelp')}</small>
+          </div>
           <label className={`drop-zone result-drop-zone ${missingRequiredImage ? 'required' : ''}`}>
             <ImagePlus size={24} />
             <strong>{resultFiles.length > 1 ? `${resultFiles.length} ${t('resultImagesSelected')}` : resultFiles[0]?.name || (hasExistingResultImage ? t('resultImageAlreadySaved') : t('resultImageRequired'))}</strong>

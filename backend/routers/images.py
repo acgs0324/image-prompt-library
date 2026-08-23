@@ -100,10 +100,28 @@ def get_download_image(request: Request, name: str):
     return download_image_response(image)
 
 
+def matching_download_source(downloads_path: Path, filename: str, data: bytes) -> Path | None:
+    if not filename or Path(filename).name != filename:
+        return None
+    candidate = downloads_path / filename
+    loaded = load_download_image(candidate)
+    if loaded is None or loaded[1] != data:
+        return None
+    return candidate
+
+
 @router.post("/items/{item_id}/images")
-async def upload_image(request: Request, item_id: str, file: UploadFile = File(...), role: str = Form("result_image")):
+async def upload_image(
+    request: Request,
+    item_id: str,
+    file: UploadFile = File(...),
+    role: str = Form("result_image"),
+    import_mode: str = Form("copy"),
+):
     if role not in {"result_image", "reference_image"}:
         raise HTTPException(400, "Invalid image role")
+    if import_mode not in {"move", "copy"}:
+        raise HTTPException(400, "Invalid image import mode")
     repository = ItemRepository(request.app.state.library_path)
     try:
         repository.get_item(item_id)
@@ -112,9 +130,28 @@ async def upload_image(request: Request, item_id: str, file: UploadFile = File(.
     data = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(data) > MAX_UPLOAD_BYTES:
         raise HTTPException(413, "Image upload too large")
+    filename = file.filename or "image.png"
+    source_path = None
+    if import_mode == "move":
+        source_path = matching_download_source(request.app.state.downloads_path, filename, data)
+        if source_path is None:
+            raise HTTPException(409, "Move import requires an identical source file in Downloads")
     try:
-        stored = store_image(request.app.state.library_path, data, file.filename or "image.png")
+        stored = store_image(request.app.state.library_path, data, filename)
     except (ValueError, UnidentifiedImageError) as exc:
         raise HTTPException(400, str(exc)) from exc
     rec = repository.add_image(item_id, StoredImageInput(stored.original_path, stored.thumb_path, stored.preview_path, width=stored.width, height=stored.height, file_sha256=stored.file_sha256, role=role))
-    return rec
+    response = rec.model_dump()
+    if source_path is not None:
+        verified_source = matching_download_source(request.app.state.downloads_path, filename, data)
+        if verified_source is None:
+            response["source_removed"] = False
+            response["import_warning"] = "The source changed after import and was not removed"
+        else:
+            try:
+                verified_source.unlink()
+                response["source_removed"] = True
+            except OSError:
+                response["source_removed"] = False
+                response["import_warning"] = "The image was saved, but the Downloads source could not be removed"
+    return response
