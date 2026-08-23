@@ -596,6 +596,30 @@ def test_result_image_is_primary_even_when_reference_uploaded_first(tmp_path):
     assert cluster["preview_item_ids"] == [item["id"]]
 
 
+def test_item_supports_multiple_reference_images(tmp_path):
+    c = client(tmp_path)
+    item = c.post("/api/items", json=create_payload()).json()
+    result = c.post(
+        f"/api/items/{item['id']}/images",
+        data={"role": "result_image"},
+        files={"file": ("result.png", png_bytes(color=(1, 2, 3)), "image/png")},
+    ).json()
+    references = [
+        c.post(
+            f"/api/items/{item['id']}/images",
+            data={"role": "reference_image"},
+            files={"file": (f"reference-{index}.png", png_bytes(color=(index, 20, 30)), "image/png")},
+        ).json()
+        for index in range(3)
+    ]
+
+    detail = c.get(f"/api/items/{item['id']}").json()
+
+    assert detail["images"][0]["id"] == result["id"]
+    assert [image["id"] for image in detail["images"][1:]] == [image["id"] for image in references]
+    assert all(image["role"] == "reference_image" for image in detail["images"][1:])
+
+
 def test_item_summary_exposes_all_batch_results_without_reference_images(tmp_path):
     c = client(tmp_path)
     item = c.post("/api/items", json=create_payload(title="Batch results")).json()

@@ -62,7 +62,7 @@ export default function ItemEditorModal({
   const [englishPrompt, setEnglishPrompt] = useState(!item && initialPromptLanguage === 'en' ? initialPrompt || '' : promptText(item, 'en'));
   const [originalLanguage, setOriginalLanguage] = useState(item ? initialOriginalLanguage(item) : initialPromptLanguage);
   const [resultFiles, setResultFiles] = useState<File[]>(item ? [] : initialResultFiles || []);
-  const [referenceFile, setReferenceFile] = useState<File>();
+  const [referenceFiles, setReferenceFiles] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
@@ -81,6 +81,7 @@ export default function ItemEditorModal({
   const { containerRef: editorDialogRef, handleModalKeyDown } = useModalFocus<HTMLDivElement>(handleClose, { fallbackFocusSelector: editorFallbackSelector });
 
   const hasExistingResultImage = Boolean(persistedItem?.images?.some(image => image.role === 'result_image'));
+  const existingReferenceImageCount = persistedItem?.images?.filter(image => image.role === 'reference_image').length || 0;
   const hasPrompt = Boolean(zhHantPrompt.trim() || zhHansPrompt.trim() || englishPrompt.trim());
   const missingRequiredImage = !hasExistingResultImage && resultFiles.length === 0;
   const [saveError, setSaveError] = useState('');
@@ -137,15 +138,15 @@ export default function ItemEditorModal({
       const saved = persistedItem ? await api.updateItem(persistedItem.id, payload) : await api.createItem(payload);
       setPersistedItem(saved);
       let resultUploadedCount = 0;
-      let referenceUploaded = false;
+      let referenceUploadedCount = 0;
       try {
         for (const resultFile of resultFiles) {
           await api.uploadImage(saved.id, resultFile, 'result_image');
           resultUploadedCount += 1;
         }
-        if (referenceFile) {
+        for (const referenceFile of referenceFiles) {
           await api.uploadImage(saved.id, referenceFile, 'reference_image');
-          referenceUploaded = true;
+          referenceUploadedCount += 1;
         }
       } catch {
         if (createdNewItem) {
@@ -157,7 +158,7 @@ export default function ItemEditorModal({
             const reconciled = await api.item(saved.id).catch(() => undefined);
             setPersistedItem(reconciled || saved);
             if (resultUploadedCount > 0 && reconciled?.images.some(image => image.role === 'result_image')) setResultFiles(current => current.slice(resultUploadedCount));
-            if (referenceUploaded && reconciled?.images.some(image => image.role === 'reference_image')) setReferenceFile(undefined);
+            if (referenceUploadedCount > 0) setReferenceFiles(current => current.slice(referenceUploadedCount));
             onSaved();
             setSaveError(t('saveRollbackFailed'));
           }
@@ -166,13 +167,13 @@ export default function ItemEditorModal({
         const reconciled = await api.item(saved.id).catch(() => undefined);
         setPersistedItem(reconciled || saved);
         if (resultUploadedCount > 0 && reconciled?.images.some(image => image.role === 'result_image')) setResultFiles(current => current.slice(resultUploadedCount));
-        if (referenceUploaded && reconciled?.images.some(image => image.role === 'reference_image')) setReferenceFile(undefined);
+        if (referenceUploadedCount > 0) setReferenceFiles(current => current.slice(referenceUploadedCount));
         onSaved();
         setSaveError(t('savePartiallyCompleted'));
         return;
       }
       setResultFiles([]);
-      setReferenceFile(undefined);
+      setReferenceFiles([]);
       onSaved();
       beginClose();
     } catch (error) {
@@ -278,9 +279,11 @@ export default function ItemEditorModal({
           </label>
           <label className="drop-zone reference-drop-zone">
             <ImagePlus size={24} />
-            <strong>{referenceFile ? referenceFile.name : t('referencePhotoOptional')}</strong>
+            <strong>{referenceFiles.length > 1
+              ? `${referenceFiles.length} ${t('referenceImagesSelected')}`
+              : referenceFiles[0]?.name || (existingReferenceImageCount > 0 ? `${existingReferenceImageCount} ${t('referenceImagesSaved')}` : t('referencePhotoOptional'))}</strong>
             <span>{t('referencePhotoHelp')}</span>
-            <input type="file" accept="image/*" onChange={e => setReferenceFile(e.target.files?.[0])} />
+            <input type="file" accept="image/*" multiple onChange={e => setReferenceFiles(Array.from(e.target.files || []))} />
           </label>
         </div>
 

@@ -864,6 +864,10 @@ test('Explore wiring preserves Library management, semantic appearance, and rest
   assert.match(editorModal, /data-modal-initial-focus/);
   assert.match(editorModal, /multiple required=\{!hasExistingResultImage\}/);
   assert.match(editorModal, /for \(const resultFile of resultFiles\)/);
+  assert.match(editorModal, /const \[referenceFiles, setReferenceFiles\] = useState<File\[]>\(\[]\)/);
+  assert.match(editorModal, /for \(const referenceFile of referenceFiles\)/);
+  assert.match(editorModal, /accept="image\/\*" multiple onChange=\{e => setReferenceFiles/);
+  assert.match(editorModal, /referenceUploadedCount > 0.*current\.slice\(referenceUploadedCount\)/s);
   assert.match(itemCard, /onOpen\(item\.id, displayImage\?\.id\)/);
   assert.match(generationPanel, /data-modal-initial-focus/);
   assert.match(generationPanel, /handleModalKeyDown/);
